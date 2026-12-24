@@ -124,3 +124,14 @@ test('commands reset real chat history and report usage without resetting it', a
   assert.deepEqual(turns, [1, 3, 1]);
   assert.match(await invoke('token-count'), /users 30 of 100/);
 });
+
+test('image limit is shared by users, bypassed by admins and cleared by window or reset', () => {
+  let time = 0;
+  const state = createState({ adminIds: ['admin'], personalities: [], tokenLimit: 100, tokenResetMs: 1000, imageLimit: 1 }, () => time);
+  const take = id => state.takeImage({ author: { id } });
+  assert.deepEqual([take('a'), take('b'), take('admin')], [true, false, true]);
+  time = 1000;
+  assert.deepEqual([take('b'), take('a')], [true, false]);
+  state.resetUsage();
+  assert.equal(take('a'), true);
+});

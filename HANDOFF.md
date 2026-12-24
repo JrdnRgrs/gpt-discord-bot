@@ -1,12 +1,18 @@
 # v3 modernization handoff
 
-**Checkpoint · 2026-12-23, evening** — Dependencies, both container images, the new credentials and live generation check out. Ready to commit and deploy, pending Jordan's go-ahead. Production still runs the old bot process, started with the dead OpenAI key. No v3 commit, push, command registration, gateway login or deployment has taken place.
+**Checkpoint · 2026-12-23, night** — v3 is live on TinyMansell. PR #13 merged as `b5eae86`, CI published the image, Jordan redeployed the Portainer stack, and the 13 global slash commands were registered. The running container matches the merged source and is connected to Discord. Hands-on Discord checks remain.
 
 ## Start here
 
-1. Check `git status --short --branch -uall` and `git log -1 --oneline`. At handoff, master and origin/master were at `97167cc` and the rewrite lived in this working tree. A clean clone of that commit lacks v3. Review untracked files as well as the diff.
+**December 23 follow-up** — Jordan verified Vin's revised voice and follow-up in Discord. The original cast came from improvised Fortnite voices. Rocket TTS was chosen for its delivery. Four new prompts and an optional SHARED_CHARACTERS line are in ignored pi/fortnite-cast.env for manual use. Preserve the live Vin line and thumbnails. Loading the overlay in memory against the local Pi profile kept seven characters and the four thumbnails. No live profile changes made in this step.
+
+Local code adds opt-in username attribution and same-channel context from the last four retained cast exchanges. See README. All 42 offline tests passed on Node 24.24.0. This change is uncommitted and undeployed. Prompt edits work with the current image after restart. For shared context, publish and redeploy the updated image, then test a handoff between two characters with different users, an unrelated channel and reset. No command registration changes.
+
+**Chat pictures, December 23** — Also local, uncommitted and undeployed, on top of the shared-context change. With IMAGE_ENABLED=true, anyone can ask a character for a picture, or edit one by attaching it or replying to it. The chat model calls a generate_image function and the bot runs the image request itself. New settings are IMAGE_QUALITY (low) and IMAGE_LIMIT (10 per window for non-admins). All 49 offline tests passed on Node 26.14.0. A live run through src/ai.js with the local Tony profile passed for ordinary chat, a new picture and an edit. That edit used a data URL. Discord attachment URLs and posting in Discord remain untested. Measured output was 824 image tokens, about $0.025 per new picture and $0.033 per edit at $30 output and $8 image input per million tokens. gpt-image-1-mini was shut down December 1, so gpt-image-2.6-flare stays the default. To ship both changes, publish the image, set IMAGE_ENABLED=true in the live profile and redeploy. Commands do not change.
+
+1. Check `git status --short --branch -uall` and `git log -1 --oneline`. v3 is on master.
 2. Read [AGENTS.md](AGENTS.md) for code boundaries and [README.md](README.md) for config, commands and rollout. Preserve the existing local profiles and unrelated work described below.
-3. Resume at **Phase 3**, deployment, then finish the live Discord checks in Phase 2. The most important unknown is whether v3 answers a real Discord message to Tony.
+3. Resume with the live Discord checks in the **Phase 2** table, then Phase 4 character tuning.
 
 ## What Jordan wants to keep
 
@@ -38,8 +44,9 @@ These are implementation choices to evaluate during testing. In particular, the 
 - **Shell override trap** — Jordan's Windows shell exports its own OPENAI_API_KEY, which overrides profile files. Unset it for local checks (`env -u OPENAI_API_KEY` in Bash) or doctor tests the wrong key.
 - **Dependencies** — package-lock.json is generated, with 0 audit findings and no native packages. A clean npm ci ran in a disposable copy. The repo's node_modules is still the stale v2 install.
 - **Containers** — Final amd64 and arm64 images built with local Docker. The Dockerfile now installs dependencies on the build platform because npm under ARM64 emulation was very slow. All 39 tests passed on Node 24.24.0 in both, arm64 natively on the Pi. Config check and imports passed read-only as UID 1000. Doctor passed on amd64 with the new key.
-- **On the Pi** — SSH works. `gpt-discord-bot:v3-arm64` is loaded but not running. The v2 image is also tagged `ghcr.io/jrdnrgrs/gpt-discord-bot:v2-rollback`.
-- **Still unverified** — V3 gateway login, Discord image attachments, speech fidelity, slash commands, a CI run, GHCR publishing with GITHUB_TOKEN, and whether Portainer polls the Git repo for updates.
+- **On the Pi** — The live container runs GHCR `latest`, built from `b5eae86`. Rollback image: `ghcr.io/jrdnrgrs/gpt-discord-bot:v2-rollback` (local tag). The v2 command registrations are saved in private pi/discord-commands-v2-backup.json. The compose file on master is v3's, with a read-only filesystem, and v2 has not been tested under it.
+- **Registry** — The GHCR package is private. The repo needed Write under the package's Manage Actions access. Portainer can pull it. The SSH shell on the Pi has no registry login, so README's `docker pull` step needs one.
+- **Still unverified** — Real Discord replies on v3, image attachments, speech playback and slash command use. Whether Portainer polls the Git repo is unknown.
 
 ## Phase 2 · Integration testing next
 

@@ -105,6 +105,16 @@ function loadConfig(env = readProfile()) {
   const defaultVoice = env.DEFAULT_VOICE?.trim() || 'alloy';
   if (!VOICES.includes(defaultVoice)) throw new Error('Unknown DEFAULT_VOICE. Choose ' + VOICES.join(', '));
 
+  const imageQuality = env.IMAGE_QUALITY?.trim().toLowerCase() || 'low';
+  if (!['low', 'medium', 'high', 'auto'].includes(imageQuality)) {
+    throw new Error('IMAGE_QUALITY must be low, medium, high or auto');
+  }
+
+  const personalities = loadPersonalities(env);
+  const sharedCharacters = (env.SHARED_CHARACTERS ?? '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  if (sharedCharacters.some(name => !personalities.some(p => p.name.toLowerCase() === name))) {
+    throw new Error('SHARED_CHARACTERS must contain only configured character names');
+  }
   return {
     discordToken: required('DISCORD_TOKEN', 'CLIENT_TOKEN'),
     openaiApiKey: required('OPENAI_API_KEY'),
@@ -125,10 +135,12 @@ function loadConfig(env = readProfile()) {
     caseMode,
     imageEnabled: bool('IMAGE_ENABLED', false),
     imageModel: env.IMAGE_MODEL?.trim() || 'gpt-image-2.6-flare',
+    imageQuality,
+    imageLimit: integer('IMAGE_LIMIT', 10, 0, 10000),
     ttsEnabled: bool('TTS_ENABLED', true),
     ttsModel: env.TTS_MODEL?.trim() || 'gpt-realtime-2.1-mini',
     defaultVoice,
-    personalities: loadPersonalities(env),
+    personalities, sharedCharacters,
   };
 }
 

@@ -78,3 +78,29 @@ test('gateway filters both events by guild and connects real chat, state and com
   assert.equal(replies[0], 'hey');
   assert.match(replies[1], /users 80 of 20000/);
 });
+
+test('chat offers the image tool only when allowed and tolerates truncated arguments', async () => {
+  let args = JSON.stringify({ prompt: ' a cat ', edit: false, caption: 'Cat time' });
+  const bodies = [];
+  const ai = createAI(config, async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({ output: [{ type: 'function_call', name: 'generate_image', arguments: args }], usage: { total_tokens: 9 } });
+  });
+  assert.deepEqual(await ai.chat({ prompt: 'p', input: [], allowImage: true }),
+    { text: '', tokens: 9, image: { prompt: 'a cat', edit: false, caption: 'Cat time' } });
+  assert.equal(bodies[0].tools[0].name, 'generate_image');
+  args = '{"prompt":"a c';
+  assert.deepEqual(await ai.chat({ prompt: 'p', input: [] }), { text: '', tokens: 9 });
+  assert.equal(bodies[1].tools, undefined);
+});
+
+test('image edits send source URLs at the configured quality', async () => {
+  const ai = createAI(config, async (url, init) => {
+    assert.ok(url.endsWith('/images/edits'));
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.images, [{ image_url: 'https://example.org/a.png' }]);
+    assert.equal(body.quality, 'low');
+    return Response.json({ data: [{ b64_json: 'YQ==' }] });
+  });
+  assert.deepEqual(await ai.image('boat', ['https://example.org/a.png']), Buffer.from('a'));
+});

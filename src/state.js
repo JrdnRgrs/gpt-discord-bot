@@ -7,6 +7,7 @@ function createState(config, now = Date.now) {
   const resetListeners = new Set();
   let userQueue = Promise.resolve();
   let counters;
+  let images;
 
   function isAdmin(event) {
     return admins.has(event.user?.id ?? event.author?.id);
@@ -39,6 +40,7 @@ function createState(config, now = Date.now) {
 
   function resetUsage() {
     counters = { user: 0, admin: 0, resetAt: now() + config.tokenResetMs };
+    images = 0;
   }
   resetUsage();
 
@@ -47,6 +49,7 @@ function createState(config, now = Date.now) {
     if (elapsed < 0) return;
     const periods = 1 + Math.floor(elapsed / config.tokenResetMs);
     counters = { user: 0, admin: 0, resetAt: counters.resetAt + periods * config.tokenResetMs };
+    images = 0;
   }
 
   async function generateChat(event, generate, admin) {
@@ -77,8 +80,17 @@ function createState(config, now = Date.now) {
     return task;
   }
 
+  // Count attempts, including failures, so retries cannot run up the bill.
+  function takeImage(event) {
+    if (isAdmin(event)) return true;
+    rollWindow();
+    if (images >= config.imageLimit) return false;
+    images++;
+    return true;
+  }
+
   return {
-    isAdmin, allowed, pause, personas, add, reset, resetUsage, runChat,
+    takeImage, isAdmin, allowed, pause, personas, add, reset, resetUsage, runChat,
     onReset(listener) { resetListeners.add(listener); },
     usage() {
       rollWindow();
