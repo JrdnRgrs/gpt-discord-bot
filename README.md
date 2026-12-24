@@ -1,137 +1,84 @@
-# ChatGPT Discord Bot
-A GPT powered Discord Bot built with NodeJS.
+# GPT Discord Bot
 
-![Image of the bot](https://i.imgur.com/0VfYZDc.png)
+Continuing the v3 upgrade? See the [project handoff](HANDOFF.md) for the current checkpoint, test plan and remaining phases.
 
-## Features
-* Multiple Personality Support: Add multiple personalities and depending on how you call the bot, it will respond differently.
-* Enable/Disable/Reset commands for admins.
-* Memory: Bot will remember conversations until restarted or reset.
-* Message splitter for longer messages that exceed 2000 characters
-* TTS: Bot will generate TTS clips from messages using TikTok's TTS api.
-* Token Limiter: Set a token limit to prevent the bot from making API calls after that number, or a time limit.
-* Conversation history truncator: Cuts down conversation history to save tokens (configurable).
+Each character has a name and a prompt. Write "Jeff, what should we play next?" in a server channel. Reply directly to Jeff's message to continue, or address Frank to switch characters. The earliest whole name wins, case-insensitively. Everyone in the channel shares that character's conversation. Other channels and threads have separate histories.
 
-## Dependencies
-* nodejs
-* npm
-   * dotenv
-   * discord.js
-   * openai
-   * tiktok-tts
-   * ffmpeg-static
-   * child_process
-* [OpenAI API Key](https://platform.openai.com/account/api-keys)
-* [Discord Application Bot](https://discord.com/developers/applications/)
-* [TikTok SessionID](#get-tiktok-session-id)
+The bot sends addressed messages, up to four attached PNG/JPEG/WebP images, the selected prompt, and recent turns to OpenAI's [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses). Images are replaced by a note on future turns. It requests `store: false`. Tell server members what gets sent. Keep secrets out of character prompts.
 
-## Setup/Installation
-1. Create an [OpenAI API Key](https://platform.openai.com/account/api-keys). Copy the key somewhere for usage later.
-2. Create a [Discord Application Bot](https://discord.com/developers/applications/). You can follow [this](https://discordjs.guide/preparations/setting-up-a-bot-application.html#creating-your-bot) tutorial. Copy the bot token somewhere for usage later.
-3. Get your TikTok `sessonid`. See [below](#get-tiktok-session-id) for instructions.
-5. Invite the bot to your server. You can follow [this](https://discordjs.guide/preparations/adding-your-bot-to-servers.html) tutorial.
-6. Install [NodeJS](https://nodejs.org/) for your system. Refer to Google for installation based on OS.
-7. Download Source Code from releases or clone this repo for dev build.
-8. Run `npm ci` to install NPM dependencies.
-9.  Copy `.env.example` to `.env` and add all previously mentioned required keys into `.env`. Add 1 or more personalities. Change other options to your liking.
-10.  Run `node deploy-commands.js` to deploy the bot's slash commands to discord. See [below](#deploying-commands) for additional details.
-11. Finally, run `npm start` or `node index.js` to run the bot.
-12. **OPTIONAL** Run the bot in a container if you want to keep your bot active. See [below](#docker) for instructions.
+## Local setup
 
-## Usage
-Once the server is started, simply send a message containing the personality name you put in the `.env` file and a question, comment, etc. and the bot will respond
+Use Node.js 24.17+ and npm. On an existing installation, **keep your env file** and read [the migration notes](#upgrading-from-v2) first.
 
-**Note:** for both tts commands, options `speaker` or `speaker2` are available. `speaker` contains english speaking voices, and `speaker2` contains any remaining voices. You may **ONLY** specify **ONE** of these.
-### Commands
-- `/enable`: ***(Admins ONLY)*** Enables the bot.
-- `/disable`: ***(Admins ONLY)*** Disables the bot.
-- `/reset [all,<personality_name>]`: ***(Admins ONLY)*** Resets the memory of all personalities or a single personality. If personality is ephemeral, sets its prompt to `undefined`.
-- `/personality`: Displays all personalities and their prompts.
-- `/add-personality <name> <prompt>`: Adds an ephemeral personality to the bot, it will be lost when the bot restarts. Can also update `undefined` prompts. 
-- `/tts [<text>,<messageID>] <speaker>`: Generates TTS for given text or message ID. 
-- `/say [<number>,<messageID>] <speaker>`: Generates TTS for a bot message `<number>` messages back or a message ID. With no input, uses the last message with `rocket`. Both arguments are optional.
-- `/speakers`: Displays speakers available to the `/tts` and `/say` commands. Specify `all` to display extra and non-english voices as well.
-- `/sample <speaker>`: Listen to samples of each available speaker to the `/tts` and `/say` commands.
-- `/token-count`: Check the current token count and reset time of the bot.
-- `/reload`: ***(Admins ONLY)*** Reload a command if the code for it has changed.
-- `/token-reset`: ***(Admins ONLY)*** Reset the token count for the bot.
-- `/help`: Displays a help message with all available commands. 
-### Config Environment Variables
+1. In the [Discord developer portal](https://discord.com/developers/applications), create a bot, enable Message Content Intent and install it to a server with bot and applications.commands scopes. Give it View Channel, Send Messages and Read Message History. Include Embed Links, Attach Files and Send Messages in Threads where needed.
+2. For a fresh install, copy `.env.example` to `.env` and `personalities.example.json` to `personalities.json`. Fill in DISCORD_TOKEN, [OPENAI_API_KEY](https://platform.openai.com/api-keys) and your Discord user ID in ADMIN_IDS. Use GUILD_ID for a single test server. Leave APPLICATION_ID blank to discover it.
+3. Run these checks from the repo root.
 
-Use the following environment variables to configure certain features:
-- `REPLY_MODE` - Whether or not bot should use Discord replies for messages.
-- `BOT_REPLIES` - Whether or not bot should reply to other bots (but never itself).
-- `EMBED_RESPONSE` - Whether or not to use embeds when responding (new features will be developed for true).
-- `DEFAULT_TTS_SPEAKER` - Used when no speaker is specified in a TTS command.
-- `TOKEN_RESET_TIME` - Amount of time (in milliseconds) until the token count resets.
-- `TOKEN_NUM` - Amount of maximum completion tokens (doesn't include prompt tokens) that can be used in the time above (applies to all users).
-  - If `TOKEN_RESET_TIME` or `TOKEN_NUM` are 0 or not set, token limit will be ignored.
-- `MSG_LIMIT` - Number of messages to keep in conversation history. (includes user and bot messages)
-  - If `MSG_LIMIT` is 0 or not set, message limit will be ignored
-
-These env vars are dynamic based on the personality. See `.env.example` for usage:
-- `DYNAMIC_RESET_MSG` - Bot message for single personality reset.
-- `DYNAMIC_TITLE_MSG` - Bot message for the title of embeds. Will be wrapped in \*\* \*\*.
-- `TOKEN_LIMIT_MSG` - Bot message for when the token limit is reached.
-- `TOKEN_RESET_MSG` - Bot message when `/token-reset` is used.
-- `ADDED_PERSONALITY_MSG` - Bot message when a new personality is added.
-
-Personalities:
-- `personality_NAME_thumbnail` - The thumbnail for the bot embed picture, optional
-
-### Deploying Commands
-<details>
-  <summary>Click to expand</summary>
-To use the deploy/delete script, run `node ./deploy-commands.js` followed by one or more arguments. The available arguments are:
-
-*   `[env]` (optional): the name of the `.env` file to use. If not specified, the script will use `.env` by default.
-*   `-d [command]` (optional): the name of the command to delete. If specified, the script will delete the command with the given id.
-*   `-x [file]` (optional): the name of a command file(s) to ignore. If specified, the script will not deploy the command(s) with the given file name(s).
-
-To deploy all commands using the default `.env` file, run:
-
-```bash
-node ./deploy-commands.js
+```sh
+npm install --ignore-scripts
+npm test
+npm run check
+npm run doctor
 ```
 
-To deploy all commands using a custom `.env` file named `bot2.env`, run:
+The offline tests use Node's test runner. The config check prints counts and limits. Doctor reads the Discord application and OpenAI chat model metadata without posting or generating content. A successful check doesn't prove billing, gateway intents, channel permissions or media access.
 
-```bash
-node ./deploy-commands.js bot2.env
+4. Run `npm run deploy` once and again when command definitions change. **This overwrites the application's commands in the selected scope.** GUILD_ID limits both registration and incoming events to that server. Empty means global registration and all installed servers. Changing scope leaves the old scope's registrations in place.
+5. Run `npm start`. Check for a Discord login, then try `/personalities`, address a character and reply without its name. Run only one instance per token to avoid duplicate responses.
+
+## Commands
+
+| Who | Commands | Behavior |
+| --- | --- | --- |
+| Everyone | /help, /personalities, /speakers, /token-count | Private responses. Public lists omit character prompts. |
+| Bot admins | /disable, /enable | Pause or resume non-admin use in this server. |
+| Bot admins | /add-personality, /reset | Add a temporary character. Reset a name or `all` across this server's channels, removing matching temporary characters. |
+| Bot admins | /token-reset | Start a new shared chat budget window across servers. |
+| Bot admins | /tts, /say, /sample | Narrate text or a channel message ID, a recent bot reply by position or ID, or a voice preview. |
+| Bot admins | /image | Generate a PNG when IMAGE_ENABLED=true. |
+
+Media results are public in the invoking channel. Speech uses [Realtime](https://developers.openai.com/api/docs/guides/realtime-conversations) and returns a WAV. Generative narration can deviate from the script. Limit text to 1,500 characters. /say defaults to the newest bot text reply among the last 100 messages. Reading older messages requires Read Message History.
+
+## Configuration and limits
+
+See [.env.example](.env.example) for all switches and [personalities.example.json](personalities.example.json) for the prompt format. BOT_ENV_FILE selects an alternate profile instead of .env. Process variables override matching file keys. Relative paths resolve from the working directory. Restart to apply changes.
+
+- ADMIN_IDS is a comma-separated allowlist. Discord moderator permissions alone grant no bot admin access. With an empty list, nobody can use admin commands.
+- HISTORY_TURNS defaults to five user/assistant pairs per channel and personality. Zero disables stored turns. Memory is capped at 500 conversations and 2,000 reply IDs. Restart clears history, usage, pauses and temporary characters.
+- TOKEN_LIMIT defaults to 20,000 total chat tokens shared by non-admins per hour. TOKEN_RESET_MS changes the window. Requests include history and image input. User calls run one at a time and the last call can exceed the threshold. Admin chat is counted separately and bypasses the limit. Speech and image generation are billed separately. This is a soft limit. Use provider-side controls for spend.
+- MAX_OUTPUT_TOKENS defaults to 1,000. OPENAI_MODEL defaults to gpt-6-luna. TTS_MODEL and IMAGE_MODEL are independent. Image input works with vision-capable chat models even when generation is off.
+- REPLY_MODE controls Discord quoting, EMBED_RESPONSE enables thumbnails, CASE_MODE accepts upper or lower, and DISABLED_REPLIES controls pause notices. BOT_REPLIES can cause loops with other bots. Leave it false unless coordinated.
+
+## Upgrading from v2
+
+The old command directory and event scanner have been replaced with explicit handlers. Old .env profiles can stay in place. To test a different profile in PowerShell 7, set `$env:BOT_ENV_FILE = 'pi/tony.env'` before running commands. Clear it with `Remove-Item Env:BOT_ENV_FILE`.
+
+| Old setting | Current behavior |
+| --- | --- |
+| CLIENT_TOKEN, CLIENT_ID, ADMIN_ID | Aliases for DISCORD_TOKEN, APPLICATION_ID, ADMIN_IDS |
+| personality_NAME, personality_NAME_thumbnail | Loaded when PERSONALITIES_FILE is unset |
+| MSG_LIMIT | Half the message count, rounded down, unless HISTORY_TURNS is set |
+| TOKEN_NUM, TOKEN_RESET_TIME | Aliases for TOKEN_LIMIT and TOKEN_RESET_MS. Legacy zero values use bounded defaults. |
+| GPT_MODEL, TikTok credentials, old reply templates | Ignored. Set OPENAI_MODEL explicitly to choose another Responses model. |
+
+For an optional migration, run `npm run export-personalities` with the old profile selected. It writes only character definitions to a new private `personalities.json` and refuses to overwrite a file. Review it before setting PERSONALITIES_FILE. Keep credentials and private prompts out of Git.
+
+Re-register commands after upgrading. /reload and TikTok voices are retired. Restart to reload code. The old voice samples remain in the repository and are excluded from Docker builds.
+
+## TinyMansell and Portainer
+
+The Git stack uses `docker-compose.yml` on master. Keep PROJECT_PATH set to `/home/dartmouth/gpt-discord-bot` and ENV_NAME set to `tony` for the existing profile. The file mounts read-only at /app/.env. The image runs as the node user (UID 1000), which needs read access. If using JSON, add a second read-only bind from the host file to /app/personalities.json and set PERSONALITIES_FILE=/app/personalities.json. The default stack requires only the existing env file.
+
+CI tests pull requests. Master builds publish linux/arm64 and linux/amd64 images to GHCR using the repository token. The existing package must allow Actions write access. When the lockfile is absent, CI resolves it once, uploads the npm-lock artifact and reuses it for the image. Commit the generated lockfile after the first networked install. Pin BOT_TAG to a published full commit SHA for repeatable rollouts, or use latest.
+
+Before replacing the running service, record its image ID, preserve the old profile and test a published candidate on the Docker host. These commands assume a shell with access to the private image if applicable.
+
+```sh
+image="ghcr.io/jrdnrgrs/gpt-discord-bot:$BOT_TAG"
+docker pull "$image"
+profile=/home/dartmouth/gpt-discord-bot/tony.env
+docker run --rm -v "$profile:/app/.env:ro" "$image" node index.js --check
+docker run --rm -v "$profile:/app/.env:ro" "$image" node index.js --doctor
 ```
 
-To delete a command, find its command id, then run:
-
-```bash
-node ./deploy-commands.js bot2.env -d COMMAND_ID
-```
-
-To deploy all commands except the commands in `ignore.js` and `test.js`, run:
-
-```bash
-node ./deploy-commands.js bot2.env -x ignore.js,test.js
-```
-</details>
-
-## Screenshots
-
-### Multiple Personalities
-
-[![Image of the bot](https://i.gyazo.com/e8ec6a8731779ef537f56de2c603ee3d.gif)](https://gyazo.com/e8ec6a8731779ef537f56de2c603ee3d)
-
-## Get TikTok Session id 🍪
-- Install [Cookie Editor extension](https://cookie-editor.cgagnier.ca) for your browser.
-- Log in to [TikTok Web](https://tiktok.com)
-- While on TikTok web, open the extension and look for ```sessionid```
-- Copy the ```sessionid``` value. (It should be an alphanumeric value)
-
-## Docker
-- Ensure your `.env` file exists and is populated with the correct values.
-- Run `docker build -t gpt-discord-bot .` to build the image.
-- Run `docker-compose up -d` to create a stack. This will mount the .env file to `/app/.env` within the container.
-- The compose file expects you to provide an additional environment variable to point at the location of the `.env` file to use. Either change this before running, or supply the following:
-  - `PROJECT_PATH` - The full path of the directory your `.env` file is in
-  - `ENV_NAME` - The name of your `.env` file. Leave blank if just `.env`
-
-## Contributing
-Feel free to fork this repo and submit pull requests for different features, fixes, and changes.
+After successful checks, set BOT_TAG and redeploy the stack in Portainer with an image pull. Register the new slash commands once with `docker run --rm -v "$profile:/app/.env:ro" "$image" node deploy-commands.js`. Include the JSON bind on each run if applicable. Verify one text reply, a follow-up, an image attachment and a reset. A running container alone only confirms the process is alive. To roll back, restore the previous image and profile, then register the matching commands again.

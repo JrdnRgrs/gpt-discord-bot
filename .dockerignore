@@ -1,0 +1,7 @@
+**
+!package.json
+!package-lock.json
+!index.js
+!deploy-commands.js
+!src/
+!src/*.js
