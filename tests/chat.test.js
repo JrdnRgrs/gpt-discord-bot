@@ -19,6 +19,7 @@ function fixture(overrides = {}) {
     onReset(callback) { this.reset = callback; },
     allowed: () => true,
     runChat: (_, generate) => generate(),
+    takeImage: () => true,
   };
   const send = method => async payload => ({ id: String(sent.push({ method, ...payload })) });
   const handle = createChat({ config, state, ai });
@@ -76,6 +77,51 @@ test('sends supported images on the current turn only, including image-only repl
   assert.deepEqual(requests[0].input[0].content, [{ type: 'input_text', text: 'Bob?' }, image]);
   assert.deepEqual(requests[1].input[2].content, [image]);
   assert.equal(requests[1].input[0].content, 'Bob? [1 image(s) attached]');
+});
+
+test('cast sees attributed exchanges in order, only in that room and only as quoted user input', async () => {
+  const { receive, requests, state } = fixture({ sharedCharacters: ['bob', 'zoë'], historyTurns: 5 });
+  await receive('ordinary chatter');
+  await receive('Bob first');
+  await receive('Zoë second', { author: { username: 'Ana', id: '2' } });
+  await receive('Bob third');
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].input.map(m => m.role), ['user', 'assistant', 'user', 'user']);
+  assert.deepEqual(JSON.parse(requests[2].input[2].content), {
+    addressedTo: 'Zoë', message: 'Ana: Zoë second', reply: 'Answer',
+  });
+  assert.equal(requests[2].input[3].content, 'Tom: Bob third');
+  assert.doesNotMatch(requests[2].prompt, /Ana|second/);
+  await receive('Zoë elsewhere', { channelId: 'elsewhere' });
+  assert.equal(requests.at(-1).input.length, 1);
+  state.reset('guild', 'BOB');
+  await receive('Zoë again');
+  assert.equal(requests.at(-1).input.length, 3);
+  state.reset('guild', null);
+  await receive('Bob again');
+  assert.equal(requests.at(-1).input.length, 1);
+});
+
+test('cast bounds excerpts, omits image URLs and respects opt-out and zero history', async () => {
+  const { receive, requests, config } = fixture({ sharedCharacters: ['bob', 'zoë'], historyTurns: 6 });
+  await receive('Bob oldest');
+  for (let i = 0; i < 4; i++) await receive('Bob ' + 'x'.repeat(500), {
+    attachments: new Map([['1', { contentType: 'image/png', url: 'https://private.invalid' }]]),
+  });
+  await receive('Zoë');
+  const { input } = requests.at(-1);
+  assert.equal(input.length, 5);
+  assert.equal(JSON.parse(input[0].content).message.length, 400);
+  assert.doesNotMatch(JSON.stringify(input), /oldest|private/);
+  const solo = fixture({ ...config, sharedCharacters: ['bob'] });
+  await solo.receive('Bob');
+  await solo.receive('Zoë');
+  await solo.receive('Bob');
+  assert.deepEqual(solo.requests.map(r => r.input.length), [1, 1, 3]);
+  const off = fixture({ ...config, historyTurns: 0 });
+  await off.receive('Bob');
+  await off.receive('Zoë');
+  assert.equal(off.requests.at(-1).input.length, 1);
 });
 
 test('splits without breaking emoji or losing unspaced text', () => {
@@ -166,4 +212,59 @@ test('longest name wins when a shorter name matches before a hyphen', async () =
   state.personas = () => [{ name: 'bot', prompt: 'short' }, { name: 'bot-two', prompt: 'long' }];
   await receive('Hey bot-two, ask bot');
   assert.equal(requests[0].prompt, 'long');
+});
+
+function imageFixture(edit, overrides) {
+  const f = fixture({ imageEnabled: true, ...overrides });
+  const drawn = [];
+  f.ai.chat = async request => {
+    f.requests.push(request);
+    return { text: '', tokens: 1, image: { prompt: 'a cat', edit, caption: 'On it' } };
+  };
+  f.ai.image = async (...args) => { drawn.push(args); return Buffer.from('png'); };
+  return { ...f, drawn };
+}
+const photo = url => new Map([['1', { contentType: 'image/png', url }]]);
+
+test('posts requested pictures after the caption and edits the picture being replied to', async () => {
+  const { receive, requests, sent, drawn } = imageFixture(true);
+  await receive('Bob draw a cat');
+  assert.deepEqual(drawn, [['a cat', []]]);
+  assert.equal(requests[0].allowImage, true);
+  assert.equal(sent[0].content, 'On it');
+  assert.equal(sent[1].files[0].name, 'image.png');
+  assert.deepEqual(sent[1].allowedMentions, { parse: [], repliedUser: false });
+  await receive('put him in a boat', {
+    reference: { messageId: '2', channelId: 'room' },
+    fetchReference: async () => ({ attachments: photo('https://example.org/cat.png') }),
+  });
+  assert.deepEqual(drawn[1], ['a cat', ['https://example.org/cat.png']]);
+  assert.match(requests[1].input[1].content, /posted an image: a cat/);
+  assert.equal(requests[1].input[2].content[1].image_url, 'https://example.org/cat.png');
+});
+
+test('attached pictures win, and unavailable or cross-channel references are ignored', async () => {
+  const { receive, drawn } = imageFixture(true);
+  const fetchReference = async () => { throw new Error('deleted'); };
+  await receive('Bob boat', { attachments: photo('https://example.org/me.png'), reference: { messageId: 'x', channelId: 'room' }, fetchReference });
+  await receive('Bob boat', { reference: { messageId: 'x', channelId: 'room' }, fetchReference });
+  await receive('Bob boat', { reference: { messageId: 'x', channelId: 'secret' },
+    fetchReference: async () => ({ attachments: photo('https://example.org/secret.png') }) });
+  assert.deepEqual(drawn.map(d => d[1]), [['https://example.org/me.png'], [], []]);
+});
+
+test('image limit, provider failure and reset never post a picture', async () => {
+  const { receive, sent, drawn, ai, state } = imageFixture(false);
+  state.takeImage = () => false;
+  await receive('Bob draw');
+  assert.equal(drawn.length, 0);
+  assert.match(sent.at(-1).content, /image limit/);
+  state.takeImage = () => true;
+  ai.image = async () => { throw new Error('refused'); };
+  await receive('Bob draw');
+  assert.match(sent.at(-1).content, /Could not make that image/);
+  ai.image = async () => { state.reset('guild'); return Buffer.from('late'); };
+  await receive('Bob draw');
+  assert.equal(sent.at(-1).content, 'On it');
+  assert.ok(sent.every(m => !m.files));
 });

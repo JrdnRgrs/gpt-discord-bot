@@ -15,6 +15,8 @@ test('JSON overrides legacy personalities and uses current default models', () =
   assert.equal(c.model, 'gpt-6-luna');
   assert.equal(c.ttsModel, 'gpt-realtime-2.1-mini');
   assert.equal(c.imageModel, 'gpt-image-2.6-flare');
+  assert.equal(c.imageQuality, 'low');
+  assert.equal(c.imageLimit, 10);
   assert.equal(c.imageEnabled, false);
 });
 
@@ -31,6 +33,12 @@ test('legacy Pi config pairs thumbnails by name and applies a default budget for
   assert.equal(c.replyMode, false);
   assert.equal(c.imageEnabled, false);
   assert.deepEqual(c.adminIds, ['123456789012345678']);
+});
+
+test('shared cast is opt-in and only accepts configured characters', () => {
+  assert.deepEqual(loadConfig(env).sharedCharacters, []);
+  assert.deepEqual(loadConfig({ ...env, SHARED_CHARACTERS: ' Frank, BOB ', personality_Bob: 'Hi' }).sharedCharacters, ['frank', 'bob']);
+  assert.throws(() => loadConfig({ ...env, SHARED_CHARACTERS: 'unknown' }), /SHARED_CHARACTERS/);
 });
 
 test('explicit values override legacy settings and permit zero history', () => {
@@ -67,4 +75,12 @@ test('profile parsing preserves nested quotes and gives explicit environment pri
   const profile = readProfile({ BOT_ENV_FILE: file, CLIENT_TOKEN: 'new' });
   assert.equal(profile.personality_Vin, 'Say ""hello"" and continue.');
   assert.equal(profile.CLIENT_TOKEN, 'new');
+});
+
+test('image quality and limit are validated', () => {
+  const env = { DISCORD_TOKEN: 'a', OPENAI_API_KEY: 'b', personality_Bob: 'be Bob' };
+  const c = loadConfig({ ...env, IMAGE_QUALITY: 'HIGH', IMAGE_LIMIT: '0' });
+  assert.deepEqual([c.imageQuality, c.imageLimit], ['high', 0]);
+  assert.throws(() => loadConfig({ ...env, IMAGE_QUALITY: 'best' }), /IMAGE_QUALITY/);
+  assert.throws(() => loadConfig({ ...env, IMAGE_LIMIT: '-1' }), /IMAGE_LIMIT/);
 });
