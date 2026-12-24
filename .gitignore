@@ -1,4 +1,14 @@
 *.env
-node_modules
-envs
-.vscode/*
+.env.*
+!.env.example
+*.env.*
+node_modules/
+envs/
+.vscode/
+pi/
+personalities.json
+temp/
+test/
+training/
+/*.mp3
+*.log

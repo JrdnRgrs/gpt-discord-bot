@@ -1,40 +1,54 @@
-name: ci
-
+name: Test and build
 on:
+  pull_request:
   push:
-    paths:
-      - 'Dockerfile'
-      - 'index.js'
-      - 'helpers.js'
-      - 'constants.js'
-      - 'package.json'
-      - './commands/*'
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  push_image:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          fetch-depth: 0
-      -
-        name: Set up QEMU
-        uses: docker/setup-qemu-action@v2
-      -
-        name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v2
-      -
-        name: Login to Docker Hub
-        uses: docker/login-action@v2
+          node-version: 24
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
+          npm ci --ignore-scripts
+          npm test
+          node -e "require('discord.js'); require('ws'); require('./index')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-lock
+          path: package-lock.json
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: test
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-lock
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.TARGET_TOKEN }}
-      -
-        name: Build and push
-        uses: docker/build-push-action@v3
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/arm64
+          platforms: linux/arm64,linux/amd64
           push: true
-          tags: ghcr.io/jrdnrgrs/gpt-discord-bot:latest
+          tags: |
+            ghcr.io/jrdnrgrs/gpt-discord-bot:latest
+            ghcr.io/jrdnrgrs/gpt-discord-bot:${{ github.sha }}

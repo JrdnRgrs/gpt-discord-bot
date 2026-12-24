@@ -1,69 +1,78 @@
-// Require the necessary node classes
-const fs = require('node:fs');
-const path = require('node:path');
-// Require the necessary discord.js classes
-const { Client, GatewayIntentBits, Collection } = require('discord.js');
-// Initialize .env config file
-require('dotenv').config();
-// Import functions and const
-const { initPersonalities} = require('./helpers');
+'use strict';
 
-// Require openai and set API key and setup
-const { Configuration, OpenAIApi } = require("openai");
-const configuration = new Configuration({
-	apiKey: process.env.OPENAI_API_KEY,
-});
-const openai = new OpenAIApi(configuration);
+const { loadConfig } = require('./src/config');
+const { createDiscord } = require('./src/discord');
+const { createAI } = require('./src/ai');
+const { createState } = require('./src/state');
+const { createChat } = require('./src/chat');
+const { createCommands } = require('./src/commands');
 
-// Create a new Discord client instance
-const client = new Client({intents: [GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent,] });
-
-// Create state array
-let state = {
-	isPaused: false,
-	personalities: [],
-	timer: null,
-	tokenCount: null,
-	startTime: new Date(),
-	totalTokenCount: 0,
-	nonAdminTokenCount: 0,
-  	adminTokenCount: 0
-};
-// Initialize personalities
-initPersonalities(state.personalities, process.env);
-
-// Initialize Commands
-// See ./commands/
-client.commands = new Collection();
-const commandsPath = path.join(__dirname, 'commands');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-// Initialize command files
-for (const file of commandFiles) {
-	const filePath = path.join(commandsPath, file);
-	const command = require(filePath);
-	// Set a new item in the Collection with the key as the command name and the value as the exported module
-	if ('data' in command && 'execute' in command) {
-		client.commands.set(command.data.name, command);
-	} else {
-		console.log(`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`);
-	}
+function report(label, error) {
+  console.error(label, error.status ?? error.cause?.code ?? error.code ?? error.name);
 }
 
-// Initialize Event handling
-// See ./events/
-const eventsPath = path.join(__dirname, 'events');
-const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
-// Run all files in ./events/
-for (const file of eventFiles) {
-	const filePath = path.join(eventsPath, file);
-	const event = require(filePath);
-	// to create an event that only runs once, add once: true to the module.exports
-	if (event.once) {
-		client.once(event.name, (...args) => event.execute(...args));
-	} else {
-		client.on(event.name, (...args) => event.execute(...args, state, openai));
-	}
+function wire(client, events, config, ai) {
+  const context = { config, ai, state: createState(config) };
+  function listen(event, handler) {
+    client.on(event, item => {
+      if (config.guildId && config.guildId !== item.guildId) return;
+      return handler(item).catch(error => report(event, error));
+    });
+  }
+  listen(events.MessageCreate, createChat(context));
+  listen(events.InteractionCreate, createCommands(context));
+  client.on(events.Error, error => report('Discord client error', error));
+  client.on(events.ShardError, error => report('Discord shard error', error));
+  client.once(events.ClientReady, bot => console.log('Discord connected as', bot.user.tag));
 }
 
-// Log in to Discord with your client's token
-client.login(process.env.CLIENT_TOKEN);
+async function main(args) {
+  let config;
+  try {
+    config = loadConfig();
+  } catch (error) {
+    console.error('Configuration error:', error.message);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(config.personalities.length, 'personalities,', config.model, 'chat,',
+    config.historyTurns, 'history turns,', config.tokenLimit, 'shared user tokens per window');
+  if (!config.adminIds.length) console.warn('No ADMIN_IDS configured. Admin commands unavailable.');
+  if (config.botReplies) console.warn('BOT_REPLIES enabled. Other bots can cause reply loops.');
+  const ai = createAI(config);
+  if (args.length === 1 && args[0] === '--check') return;
+  if (args.length === 1 && args[0] === '--doctor') {
+    const checks = { Discord: createDiscord(config).check(), 'OpenAI model': ai.check() };
+    await Promise.all(Object.entries(checks).map(async ([name, pending]) => {
+      try {
+        await pending;
+        console.log(name, 'OK');
+      } catch (error) {
+        report(name + ' check failed', error);
+        process.exitCode = 1;
+      }
+    }));
+    return;
+  }
+  if (args.length) throw new Error('Unexpected arguments');
+
+  const { Client, Events, GatewayIntentBits: intents } = require('discord.js');
+  const client = new Client({
+    intents: [intents.Guilds, intents.GuildMessages, intents.MessageContent],
+    allowedMentions: { parse: [], repliedUser: false },
+  });
+  wire(client, Events, config, ai);
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => client.destroy());
+  }
+  await client.login(config.discordToken);
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(error => {
+    report('Startup failed', error);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { wire };

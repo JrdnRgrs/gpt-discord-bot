@@ -1,27 +1,23 @@
 {
   "name": "gpt-discord-bot",
-  "version": "2.0.0",
-  "description": "A simple ChatGPT Discord bot",
-  "main": "index.js",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Kevin8675/ChatGPT-Discord-Bot.git"
+  "version": "3.0.0",
+  "private": true,
+  "description": "Discord group chat with named OpenAI personalities",
+  "license": "MIT",
+  "repository": "github:JrdnRgrs/gpt-discord-bot",
+  "engines": {
+    "node": ">=24.17.0"
   },
   "scripts": {
-    "start": "node ./index.js"
+    "start": "node index.js",
+    "check": "node index.js --check",
+    "doctor": "node index.js --doctor",
+    "deploy": "node deploy-commands.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "export-personalities": "node src/export.js"
   },
-  "author": "KevinKraze",
-  "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/Kevin8675/ChatGPT-Discord-Bot/issues"
-  },
-  "homepage": "https://github.com/Kevin8675/ChatGPT-Discord-Bot#readme",
   "dependencies": {
-    "child_process": "^1.0.2",
-    "discord.js": "^14.7.1",
-    "dotenv": "^16.0.3",
-    "ffmpeg-static": "^5.1.0",
-    "openai": "^3.2.1",
-    "tiktok-tts": "^1.1.4"
+    "discord.js": "14.28.1",
+    "ws": "8.23.4"
   }
 }
